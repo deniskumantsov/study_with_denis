@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+  {{- include "basic_labels" . | nindent 2 }}
+data:
+  application.yaml: |+
+{{ .Values.application.properties | toYaml | indent 4 }}

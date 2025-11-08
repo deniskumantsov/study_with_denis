@@ -1,0 +1,65 @@
+services:
+
+  postgres_dc_shift:
+    image: postgres:12.9
+    container_name: postgres_dc_shift
+    restart: always
+    env_file:
+      - ./pg.env
+    ports:
+      - '22432:5432'
+    volumes:
+      - qa_shift_db:/var/lib/postgresql/data
+    networks:
+      - qa-shift-network
+
+  photo_service_dc_shift:
+    build:
+      context: ../photo_service_shift
+      dockerfile: ./Dockerfile
+    container_name: photo_service_dc_shift
+    restart: always
+    depends_on:
+      - postgres_dc_shift
+    ports:
+      - '22501:22501'
+    networks:
+      - qa-shift-network
+
+  credit_card_dc_shift:
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+    container_name: credit_card_dc_shift
+    depends_on:
+      - postgres_dc_shift
+    env_file:
+      - ./pg.env
+
+    restart: always
+    ports:
+      - '22500:22500'
+    networks:
+      - qa-shift-network
+
+  adminer_dc_shift:
+    image: adminer
+    container_name: adminer_dc_shift
+    restart: always
+    depends_on:
+      - postgres_dc_shift
+    ports:
+      - 22580:8080
+    networks:
+      - qa-shift-network
+
+volumes:
+  qa_shift_db:
+    name: qa_shift_db
+    driver: local
+
+networks:
+  qa-shift-network:
+    name: qa-shift-network
+    driver: bridge
+    # external: true # Раскомментировать, если ловите "WARN[0065] a network with name qa-shift-network exists but was not created by compose."

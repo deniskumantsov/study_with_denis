@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.application.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app: {{ .Values.application.labels.app }}
+  template:
+    metadata:
+      {{- include "basic_labels" . | nindent 6 }}
+      {{- if .Values.application.labels -}}
+      {{ toYaml .Values.application.labels | nindent 8 }}
+      {{- end }}
+      {{- if .Values.application.annotations }}
+      annotations:
+      {{- range $key, $value := .Values.application.annotations }}
+        {{ $key }}: {{ $value | quote }}
+      {{- end }}
+      {{- end }}
+    spec:
+    {{- if (eq .Values.image.useRegsecret true) }}
+      imagePullSecrets:
+        {{- range .Values.image.regsecretNames }}
+        - name: {{ . }}
+        {{- end }}
+    {{- end}}
+      initContainers:
+        - name: init-credit-card-migrations
+          image: "{{ .Values.image.repository }}:db_migrations"
+          env:
+            - name: '{{ .Values.application.env_prefix }}HOST'
+              value: {{ .Values.application.properties.postgres.host | quote }}
+            - name: '{{ .Values.application.env_prefix }}PORT'
+              value: {{ .Values.application.properties.postgres.port | quote }}
+            - name: '{{ .Values.application.env_prefix }}DB_NAME'
+              value: {{ .Values.application.properties.postgres.db_name | quote }}
+            - name: '{{ .Values.application.env_prefix }}USER'
+              value: {{ .Values.application.properties.postgres.user | quote }}
+            - name: '{{ .Values.application.env_prefix }}PASSWORD'
+              value: {{ .Values.application.properties.postgres.password | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+      containers:
+        - name: credit-card-application
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.service"]
+          args: ["-c","/app/configmap-ro/application.yaml"]
+          ports:
+            - containerPort: {{ .Values.service.internalPort }}
+              name: app-port
+          {{- if .Values.application.probes.readiness }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.application.probes.readiness.path }}
+              port: app-port
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          {{- end }}
+          {{- if .Values.application.probes.liveness }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.application.probes.liveness.path }}
+              port: app-port
+            initialDelaySeconds: 60
+            periodSeconds: 60
+          {{- end }}
+          {{- if .Values.application.resources }}
+          resources:
+{{ toYaml .Values.application.resources | indent 12 }}
+          {{- end }}
+          volumeMounts:
+            - mountPath: /app/configmap-ro
+              name: config
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}
+            items:
+              - key: application.yaml
+                path: application.yaml

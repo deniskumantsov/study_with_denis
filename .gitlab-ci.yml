@@ -1,0 +1,79 @@
+default:
+  tags:
+    - docker
+    
+stages:
+  - build
+  - lint
+  - test
+ 
+variables:
+  CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
+
+Build:
+  stage: build
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE/service:db_migrations -f ./docker/Dockerfile_db_migrations .
+    - docker push $CI_REGISTRY_IMAGE/service:db_migrations
+
+    - docker build -t $CI_REGISTRY_IMAGE/service:latest -f ./docker/Dockerfile_service .
+    - docker push $CI_REGISTRY_IMAGE/service:latest
+  tags:
+    - shell
+  when: manual
+  allow_failure: true
+
+
+Linting:
+  stage: lint
+  image: python:3.11-slim
+  before_script:
+    - apt-get update && apt-get install -y curl
+    - curl -sSL https://install.python-poetry.org | python3 - --version 2.2.1
+    - export PATH="/root/.local/bin:$PATH"
+    - poetry config virtualenvs.create false
+    - poetry install -E lint
+  script:
+    - flake8 --config=setup.cfg src
+  only:
+    changes:
+      - src/**/*
+      - pyproject.toml
+      - setup.cfg
+      - .gitlab-ci.yml
+  allow_failure: false
+
+Tests:
+  stage: test
+  image: python:3.11-slim
+  services:
+    - postgres
+  variables:
+    FF_NETWORK_PER_BUILD: 1
+    POSTGRES_USER: "admin"
+    POSTGRES_PASSWORD: "password"
+    POSTGRES_DB: "credit_card"
+    POSTGRES_HOST: "postgres"
+    CC_POSTGRES__USER: "$POSTGRES_USER"
+    CC_POSTGRES__PASSWORD: "$POSTGRES_PASSWORD"
+    CC_POSTGRES__DB_NAME: "$POSTGRES_DB"
+    CC_POSTGRES__HOST: "$POSTGRES_HOST"
+    POSTGRES_HOST_AUTH_METHOD: trust
+  before_script:
+    - apt-get update && apt-get install -y curl
+    - curl -sSL https://install.python-poetry.org | python3 - --version 2.2.1
+    - export PATH="/root/.local/bin:$PATH"
+    - poetry config virtualenvs.create false
+    - poetry install -E tests -E migrations
+    - cd src/
+    - alembic upgrade heads
+    - cd ..
+  script:
+    - export PYTHONPATH="$PWD/src:$PYTHONPATH"
+    - pytest src/tests/
+  only:
+    changes:
+      - src/**/*
+      - poetry.lock
+      - .gitlab-ci.yml
+  allow_failure: false
